@@ -79,6 +79,7 @@
 
     <div class="card">
       <div class="label">Status</div>
+      <div id="countdown" style="font-size:44px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.1;margin-bottom:6px" class="hidden"></div>
       <div class="status" id="status">Loading…</div>
       <div class="bar"><i id="bar"></i></div>
       <div class="small" id="barText"></div>
@@ -101,6 +102,8 @@
       <div class="label">Songs from</div>
       <select id="source"><option value="">Loading playlists…</option></select>
       <div class="small" id="songCount"></div>
+      <input class="search" id="listSearch" type="search" placeholder="Or search for a playlist" enterkeyhint="search" style="margin:14px 0 10px">
+      <div class="list" id="listResults"></div>
     </div>
 
     <button class="ghost" id="testBtn">Play a song break now</button>
@@ -182,11 +185,12 @@ function render() {
   else if (/isn't playing|Waiting for a podcast|Starting/.test(s)) s = 'On ✅ Pick a podcast below and tap an episode.';
   else s = s.replace(/</g, '&lt;');
   $('#status').innerHTML = s;
-  const total = state.interval_min * 60000, done = Math.min(total, state.listened_ms || 0);
+  state.at = Date.now(); tickDown();
+  const total = state.interval_min * 60000, done = Math.min(total, total - (state.left_ms ?? total));
   const pct = state.enabled && state.mode === 'podcast' ? done / total * 100 : (state.mode === 'song' ? 100 : 0);
   $('#bar').style.width = pct + '%';
   const left = Math.max(0, Math.ceil((total - done) / 60000));
-  $('#barText').textContent = state.enabled ? (state.mode === 'song' ? 'Song playing, podcast is next' : `Next song in about ${left} min of listening`) : '';
+  $('#barText').textContent = state.enabled ? (state.mode === 'song' ? 'Song playing, podcast is next' : state.listening ? 'until the next song' : 'Countdown runs while a podcast is playing') : '';
 }
 async function save(body) {
   try { state = await fn('save', body); render(); } catch (e) { toast(e.message); refresh(); }
@@ -198,7 +202,7 @@ async function loadLists() {
     const own = lists.filter(l => l.own), other = lists.filter(l => !l.own);
     const sel = $('#source'); sel.innerHTML = '';
     const add = (parent, v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; parent.appendChild(o); };
-    add(sel, '', 'Choose…'); add(sel, 'liked', '❤️ Liked Songs');
+    add(sel, '', 'Choose…'); add(sel, 'top40', '🔥 Top 40 (Australia, updated daily)'); add(sel, 'liked', '❤️ Liked Songs');
     if (own.length) { const g = document.createElement('optgroup'); g.label = 'Your playlists'; own.forEach(l => add(g, l.uri, l.name)); sel.appendChild(g); }
     if (other.length) { const g = document.createElement('optgroup'); g.label = 'Followed (may not work)'; other.forEach(l => add(g, l.uri, l.name)); sel.appendChild(g); }
     render();
@@ -212,7 +216,7 @@ function show() {
 $('#chips').innerHTML = MINS.map(m => `<button class="chip" data-m="${m}">${m} min</button>`).join('');
 $('#chips').addEventListener('click', e => { const m = +e.target.dataset.m; if (m) save({ interval_min: m }); });
 $('#customMin').addEventListener('change', e => { const m = Math.round(+e.target.value); if (m >= 1 && m <= 240) save({ interval_min: m }); else toast('Pick 1 to 240 minutes'); });
-$('#source').addEventListener('change', e => { const o = e.target.selectedOptions[0]; if (!o.value) return; toast('Loading songs…'); save({ source_uri: o.value, source_name: o.textContent.replace('❤️ ', '') }); });
+$('#source').addEventListener('change', e => { const o = e.target.selectedOptions[0]; if (!o.value) return; toast('Loading songs…'); save({ source_uri: o.value, source_name: o.value === 'top40' ? 'Top 40' : o.textContent.replace('❤️ ', '') }); });
 $('#toggle').addEventListener('click', () => save({ enabled: !state?.enabled }));
 $('#testBtn').addEventListener('click', async () => {
   if (!state?.enabled) return toast('Turn it on first');
@@ -252,6 +256,37 @@ async function doSearch() {
 }
 let sT; $('#podSearch').addEventListener('input', () => { clearTimeout(sT); sT = setTimeout(doSearch, 600); });
 $('#podSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(sT); doSearch(); e.target.blur(); } });
+
+/* playlist search */
+async function findLists() {
+  const q = $('#listSearch').value.trim(); if (!q) { $('#listResults').innerHTML = ''; return; }
+  $('#listResults').innerHTML = '<div class="small">Searching…</div>';
+  try {
+    const { lists } = await fn('findlists', { q });
+    $('#listResults').innerHTML = lists.length ? lists.map((l, i) => `<button class="item" data-i="${i}"><img src="${esc(l.img)}" alt=""><div><b>${esc(l.name)}</b><span>${esc(l.by)}</span></div></button>`).join('') : '<div class="small">Nothing found</div>';
+    $('#listResults').onclick = async e => {
+      const b = e.target.closest('.item'); if (!b) return; const l = lists[+b.dataset.i];
+      toast('Loading songs…');
+      try { state = await fn('save', { source_uri: l.uri, source_name: l.name }); $('#listResults').innerHTML = ''; $('#listSearch').value = '';
+        if (!$('#source').querySelector(`option[value="${l.uri}"]`)) { const o = document.createElement('option'); o.value = l.uri; o.textContent = l.name; $('#source').appendChild(o); }
+        render(); toast('Songs from: ' + l.name); } catch (er) { toast(er.message); }
+    };
+  } catch (e) { $('#listResults').innerHTML = `<div class="small">${esc(e.message)}</div>`; }
+}
+let lT; $('#listSearch').addEventListener('input', () => { clearTimeout(lT); lT = setTimeout(findLists, 600); });
+$('#listSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(lT); findLists(); e.target.blur(); } });
+
+/* live countdown to the next song (or to the end of the song break) */
+const mmss = ms => { const t = Math.ceil(ms / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
+function tickDown() {
+  const el = $('#countdown'); if (!state || !state.enabled) { el.classList.add('hidden'); return; }
+  const gone = Date.now() - (state.at || Date.now());
+  if (state.mode === 'song') { el.classList.remove('hidden'); el.textContent = '🎵 ' + mmss(Math.max(0, (state.song_left_ms || 0) - gone)); return; }
+  const left = Math.max(0, (state.left_ms ?? state.interval_min * 60000) - (state.listening ? gone : 0));
+  el.classList.remove('hidden'); el.textContent = mmss(left);
+  const total = state.interval_min * 60000; $('#bar').style.width = ((total - left) / total * 100) + '%';
+}
+setInterval(tickDown, 1000);
 
 $('#loginBtn').addEventListener('click', () => login(false));
 $('#switchBtn').addEventListener('click', () => login(true));
