@@ -117,6 +117,7 @@ const CLIENT_ID = '9af19c0a4ad14043ae0d87c1242f8572';
 const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-read-playback-position';
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const FN = 'https://ykhrfyodjlccxytkjfvm.supabase.co/functions/v1/songbreak';
+const APP_VERSION = '7';
 const store = { get: k => { try { return JSON.parse(localStorage.getItem('songbreak_' + k)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem('songbreak_' + k, JSON.stringify(v)); } catch {} },
   del: k => { try { localStorage.removeItem('songbreak_' + k); } catch {} } };
@@ -277,6 +278,7 @@ let lT; $('#listSearch').addEventListener('input', () => { clearTimeout(lT); lT 
 $('#listSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(lT); findLists(); e.target.blur(); } });
 
 /* live countdown to the next song (or to the end of the song break) */
+checkUpdate();
 const mmss = ms => { const t = Math.ceil(ms / 1000); return Math.floor(t / 60) + ':' + String(t % 60).padStart(2, '0'); };
 function tickDown() {
   const el = $('#countdown'); if (!state || !state.enabled) { el.classList.add('hidden'); return; }
@@ -287,6 +289,18 @@ function tickDown() {
   const total = state.interval_min * 60000; $('#bar').style.width = ((total - left) / total * 100) + '%';
 }
 setInterval(tickDown, 1000);
+
+/* updates itself: checks for a new version every minute and whenever you come back to the app */
+async function checkUpdate() {
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const v = (await r.json()).v;
+    if (v && v !== APP_VERSION && document.activeElement?.tagName !== 'INPUT') location.replace(REDIRECT + '?v=' + v);
+  } catch {}
+}
+if (new URLSearchParams(location.search).has('v')) history.replaceState({}, '', REDIRECT);
+setInterval(checkUpdate, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) checkUpdate(); });
 
 $('#loginBtn').addEventListener('click', () => login(false));
 $('#switchBtn').addEventListener('click', () => login(true));
