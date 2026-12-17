@@ -90,7 +90,7 @@
     </div>
 
     <button class="ghost" id="testBtn">Play a song break now</button>
-    <p class="small">The timer only counts while a podcast is actually playing. Pause the podcast and it waits.</p>
+    <p class="small">You pick your podcast in the Spotify app, not here. The timer only counts while a podcast is playing.</p>
     <button class="ghost" id="outBtn" style="margin-top:18px">Sign out</button>
   </section>
 </main>
@@ -120,25 +120,36 @@ async function fn(action, body = {}) {
 function rand(n) { const c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; const a = crypto.getRandomValues(new Uint8Array(n)); return Array.from(a, b => c[b % c.length]).join(''); }
 async function challenge(v) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)); return btoa(String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 async function login(switchAcct) {
-  const verifier = rand(64), st = rand(16); store.set('verifier', verifier); store.set('state', st);
+  const verifier = rand(64), st = rand(24);
+  try { await fn('begin', { state: st, verifier }); } catch (e) { return toast(e.message); }
+  store.set('pending', st);
   location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({ response_type: 'code', client_id: CLIENT_ID, scope: SCOPES,
     redirect_uri: REDIRECT, code_challenge_method: 'S256', code_challenge: await challenge(verifier), state: st, ...(switchAcct ? { show_dialog: 'true' } : {}) });
 }
+// Spotify sends the sign-in back here. On an iPhone home-screen app this can open in a different window from the app,
+// so the server finishes the sign-in and the app collects it (claim) when you go back to it.
 async function callback() {
   const p = new URLSearchParams(location.search);
   if (!p.has('code') && !p.has('error')) return;
   history.replaceState({}, '', REDIRECT);
   if (p.get('error')) return toast('Spotify sign-in cancelled');
-  if (p.get('state') !== store.get('state')) return toast('Sign-in check failed, try again');
+  const st = p.get('state');
   try {
-    const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ client_id: CLIENT_ID, grant_type: 'authorization_code', code: p.get('code'), redirect_uri: REDIRECT, code_verifier: store.get('verifier') }) });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error_description || 'Sign-in failed');
-    const c = await fn('connect', { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000 });
-    key = c.key; store.set('key', key);
-  } catch (e) { toast(e.message); }
-  store.del('verifier'); store.del('state');
+    const j = await fn('finish', { state: st, code: p.get('code'), redirect: REDIRECT });
+    if (store.get('pending') === st || !key) { key = j.key; store.set('key', key); }
+    store.del('pending');
+  } catch (e) { toast(e.message); return; }
+  if (!document.referrer.includes('jukebox247') && window.matchMedia && !window.matchMedia('(display-mode: standalone)').matches)
+    toast('Signed in. If you use Song Break from your Home Screen, go back to it now.');
+}
+async function claim() {
+  const st = store.get('pending'); if (!st || key) return;
+  try {
+    const j = await fn('claim', { state: st });
+    if (j.key) { key = j.key; store.set('key', key); store.del('pending'); show(); await refresh(); loadLists(); }
+    else if (j.error) { store.del('pending'); toast(j.error); }
+    else if (j.gone) store.del('pending');
+  } catch {}
 }
 
 function render() {
@@ -154,6 +165,7 @@ function render() {
   let s = state.status || '';
   if (!state.enabled) s = 'Off. Turn it on, then play a podcast.';
   else if (s.startsWith('Song break: ')) s = '🎵 <b>' + s.slice(12).replace(/</g, '&lt;') + '</b>';
+  else if (/isn't playing|Waiting for a podcast|Starting/.test(s)) s = 'On ✅ Now open the <b>Spotify app</b> and play any podcast episode. Song Break does the rest.';
   else s = s.replace(/</g, '&lt;');
   $('#status').innerHTML = s;
   const total = state.interval_min * 60000, done = Math.min(total, state.listened_ms || 0);
@@ -199,9 +211,10 @@ $('#switchBtn').addEventListener('click', () => login(true));
 (async () => {
   await callback();
   show();
-  if (key) { await refresh(); loadLists(); }
-  setInterval(() => { if (!document.hidden) refresh(); }, 8000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+  if (key) { await refresh(); loadLists(); } else claim();
+  setInterval(() => { if (document.hidden) return; key ? refresh() : claim(); }, 3000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) (key ? refresh() : claim()); });
+  window.addEventListener('pageshow', () => { if (!key) claim(); });
 })();
 </script>
 </body>
