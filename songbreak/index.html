@@ -59,6 +59,7 @@
       </ol>
     </div>
     <button class="big" id="loginBtn">Sign in with Spotify</button>
+    <button class="ghost" id="switchBtn" style="margin-top:12px">Use a different Spotify account</button>
   </section>
 
   <section id="app" class="hidden">
@@ -118,10 +119,10 @@ async function fn(action, body = {}) {
 /* Spotify sign-in (PKCE). The page hands the sign-in to the server and keeps nothing but its own key. */
 function rand(n) { const c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; const a = crypto.getRandomValues(new Uint8Array(n)); return Array.from(a, b => c[b % c.length]).join(''); }
 async function challenge(v) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)); return btoa(String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
-async function login() {
+async function login(switchAcct) {
   const verifier = rand(64), st = rand(16); store.set('verifier', verifier); store.set('state', st);
   location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({ response_type: 'code', client_id: CLIENT_ID, scope: SCOPES,
-    redirect_uri: REDIRECT, code_challenge_method: 'S256', code_challenge: await challenge(verifier), state: st });
+    redirect_uri: REDIRECT, code_challenge_method: 'S256', code_challenge: await challenge(verifier), state: st, ...(switchAcct ? { show_dialog: 'true' } : {}) });
 }
 async function callback() {
   const p = new URLSearchParams(location.search);
@@ -192,7 +193,8 @@ $('#testBtn').addEventListener('click', async () => {
   try { state = await fn('now'); render(); toast('Song coming up (needs a podcast playing)'); } catch (e) { toast(e.message); }
 });
 $('#outBtn').addEventListener('click', async () => { if (!confirm('Sign out of Song Break?')) return; try { await fn('signout'); } catch {} store.del('key'); key = null; state = null; show(); });
-$('#loginBtn').addEventListener('click', login);
+$('#loginBtn').addEventListener('click', () => login(false));
+$('#switchBtn').addEventListener('click', () => login(true));
 
 (async () => {
   await callback();
