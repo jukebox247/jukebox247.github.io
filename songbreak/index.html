@@ -118,7 +118,7 @@ const CLIENT_ID = '9af19c0a4ad14043ae0d87c1242f8572';
 const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-read-playback-position';
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const FN = 'https://ykhrfyodjlccxytkjfvm.supabase.co/functions/v1/songbreak';
-const APP_VERSION = '9';
+const APP_VERSION = '10';
 const store = { get: k => { try { return JSON.parse(localStorage.getItem('songbreak_' + k)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem('songbreak_' + k, JSON.stringify(v)); } catch {} },
   del: k => { try { localStorage.removeItem('songbreak_' + k); } catch {} } };
@@ -314,7 +314,7 @@ $('#switchBtn').addEventListener('click', () => login(true));
   show();
   if (key) { await refresh(); loadLists(); loadShows(); } else claim();
   setInterval(() => { if (document.hidden) return; key ? refresh() : claim(); }, 3000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) (key ? refresh() : claim()); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { key ? refresh() : claim(); if (key && !inShow) loadShows(); } });
   window.addEventListener('pageshow', () => { if (!key) claim(); });
 })();
 </script>
