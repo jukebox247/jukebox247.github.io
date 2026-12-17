@@ -87,7 +87,8 @@
 
     <div class="card">
       <div class="label">Play a podcast</div>
-      <input class="search" id="podSearch" type="search" placeholder="Search podcasts (e.g. Joe Rogan)" enterkeyhint="search">
+      <div class="small" style="margin:-4px 0 12px">Your podcasts from Spotify. To add one, tap Follow on it in the Spotify app and it shows up here.</div>
+      <input class="search hidden" id="podSearch" type="search">
       <button class="back hidden" id="podBack">‹ Back</button>
       <div class="list" id="podList"><div class="small">Loading your podcasts…</div></div>
     </div>
@@ -117,7 +118,7 @@ const CLIENT_ID = '9af19c0a4ad14043ae0d87c1242f8572';
 const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-read-playback-position';
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const FN = 'https://ykhrfyodjlccxytkjfvm.supabase.co/functions/v1/songbreak';
-const APP_VERSION = '8';
+const APP_VERSION = '9';
 const store = { get: k => { try { return JSON.parse(localStorage.getItem('songbreak_' + k)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem('songbreak_' + k, JSON.stringify(v)); } catch {} },
   del: k => { try { localStorage.removeItem('songbreak_' + k); } catch {} } };
@@ -236,13 +237,8 @@ function showList(list, empty) {
 }
 
 // Spotify needs one extra permission for podcasts; anyone who signed in before it was added gets a one-tap fix
-function podError(msg) {
-  if (/403/.test(msg)) {
-    $('#podList').innerHTML = '<div class="small" style="margin-bottom:10px">Spotify needs you to allow podcasts once.</div><button class="big" id="podAllow">Allow podcasts</button>';
-    $('#podAllow').onclick = () => login(false);
-  } else $('#podList').innerHTML = `<div class="small">${esc(msg)}</div>`;
-}
-async function loadShows() { try { shows = (await fn('shows')).shows; showList(shows, 'No saved podcasts yet. Search for one above.'); } catch (e) { podError(e.message); } }
+function podError(msg) { $('#podList').innerHTML = `<div class="small">${esc(msg)}</div>`; }
+async function loadShows() { try { shows = (await fn('shows')).shows; showList(shows, 'No podcasts yet. In the Spotify app, open a podcast (e.g. Joe Rogan) and tap Follow. Then come back here.'); } catch (e) { podError(e.message); } }
 async function openShow(sh) {
   inShow = sh; $('#podBack').classList.remove('hidden');
   $('#podList').innerHTML = '<div class="small">Loading episodes…</div>';
@@ -257,9 +253,9 @@ async function openShow(sh) {
     };
   } catch (e) { $('#podList').innerHTML = `<div class="small">${esc(e.message)}</div>`; }
 }
-$('#podBack').addEventListener('click', () => { const q = $('#podSearch').value.trim(); q ? doSearch() : showList(shows, 'No saved podcasts yet. Search for one above.'); });
+$('#podBack').addEventListener('click', () => { const q = $('#podSearch').value.trim(); q ? doSearch() : showList(shows, 'No podcasts yet. In the Spotify app, open a podcast (e.g. Joe Rogan) and tap Follow. Then come back here.'); });
 async function doSearch() {
-  const q = $('#podSearch').value.trim(); if (!q) return showList(shows, 'No saved podcasts yet. Search for one above.');
+  const q = $('#podSearch').value.trim(); if (!q) return showList(shows, 'No podcasts yet. In the Spotify app, open a podcast (e.g. Joe Rogan) and tap Follow. Then come back here.');
   $('#podList').innerHTML = '<div class="small">Searching…</div>';
   try { showList((await fn('search', { q })).shows, 'Nothing found'); } catch (e) { podError(e.message); }
 }
