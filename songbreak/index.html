@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Song Break">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<title>Song Break</title>
+<style>
+  :root { --bg:#0b0b0f; --card:#16161d; --line:#2a2a35; --text:#f3f3f6; --dim:#9a9aab; --green:#1ed760; --red:#ff5c5c; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    padding:max(20px, env(safe-area-inset-top)) 18px max(28px, env(safe-area-inset-bottom)); }
+  main { max-width:460px; margin:0 auto; }
+  h1 { font-size:30px; letter-spacing:.04em; margin:6px 0 2px; font-weight:900; }
+  h1 span { color:var(--green); }
+  .sub { color:var(--dim); margin:0 0 22px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:18px; padding:18px; margin-bottom:14px; }
+  .label { font-size:13px; text-transform:uppercase; letter-spacing:.08em; color:var(--dim); margin-bottom:10px; font-weight:700; }
+  button { font:inherit; border:0; cursor:pointer; }
+  .big { width:100%; padding:16px; border-radius:999px; font-weight:800; font-size:17px; background:var(--green); color:#000; }
+  .ghost { background:transparent; color:var(--dim); border:1px solid var(--line); padding:12px; border-radius:999px; width:100%; font-weight:600; }
+  .row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+  .toggle { width:68px; height:40px; border-radius:999px; background:#333; position:relative; transition:.2s; flex:none; }
+  .toggle::after { content:""; position:absolute; top:4px; left:4px; width:32px; height:32px; border-radius:50%; background:#fff; transition:.2s; }
+  .toggle.on { background:var(--green); } .toggle.on::after { left:32px; }
+  .onlabel { font-size:22px; font-weight:800; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; }
+  .chip { padding:10px 14px; border-radius:999px; background:#22222c; color:var(--text); font-weight:700; border:1px solid var(--line); }
+  .chip.sel { background:var(--green); color:#000; border-color:var(--green); }
+  .custom { display:flex; gap:8px; align-items:center; margin-top:12px; color:var(--dim); }
+  .custom input { width:80px; padding:10px; border-radius:12px; border:1px solid var(--line); background:#0f0f14; color:var(--text); font:inherit; text-align:center; }
+  select { width:100%; padding:14px; border-radius:14px; border:1px solid var(--line); background:#0f0f14; color:var(--text); font:inherit; appearance:none; }
+  .status { font-size:15px; }
+  .status b { color:var(--green); }
+  .bar { height:8px; background:#22222c; border-radius:99px; overflow:hidden; margin-top:12px; }
+  .bar i { display:block; height:100%; background:var(--green); width:0; transition:width .5s; }
+  .small { font-size:13px; color:var(--dim); margin-top:8px; }
+  .err { color:var(--red); }
+  #toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); background:#2b2b36; padding:12px 18px; border-radius:12px; opacity:0; transition:.3s; pointer-events:none; max-width:90vw; text-align:center; }
+  #toast.show { opacity:1; }
+  .hidden { display:none !important; }
+  ol { padding-left:20px; color:var(--dim); margin:0; } ol li { margin:6px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SONG <span>BREAK</span></h1>
+  <p class="sub">A song from your playlist every few minutes of your podcast. Then straight back to the exact spot.</p>
+
+  <section id="signin" class="hidden">
+    <div class="card">
+      <ol>
+        <li>Sign in with <b>your own</b> Spotify account (Premium).</li>
+        <li>Pick a playlist and how often.</li>
+        <li>Turn it on and play a podcast in Spotify.</li>
+      </ol>
+    </div>
+    <button class="big" id="loginBtn">Sign in with Spotify</button>
+    <p class="small">If it shows someone else's Spotify, tap "Not you?" to switch.</p>
+  </section>
+
+  <section id="app" class="hidden">
+    <div class="card">
+      <div class="row">
+        <div><div class="onlabel" id="onLabel">Off</div><div class="small" id="who"></div></div>
+        <button class="toggle" id="toggle" aria-label="On or off"></button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="label">Status</div>
+      <div class="status" id="status">Loading…</div>
+      <div class="bar"><i id="bar"></i></div>
+      <div class="small" id="barText"></div>
+    </div>
+
+    <div class="card">
+      <div class="label">A song every</div>
+      <div class="chips" id="chips"></div>
+      <div class="custom">Other: <input id="customMin" type="number" min="1" max="240" inputmode="numeric"> minutes</div>
+    </div>
+
+    <div class="card">
+      <div class="label">Songs from</div>
+      <select id="source"><option value="">Loading playlists…</option></select>
+      <div class="small" id="songCount"></div>
+    </div>
+
+    <button class="ghost" id="testBtn">Play a song break now</button>
+    <p class="small">The timer only counts while a podcast is actually playing. Pause the podcast and it waits.</p>
+    <button class="ghost" id="outBtn" style="margin-top:18px">Sign out</button>
+  </section>
+</main>
+<div id="toast"></div>
+<script>
+const CLIENT_ID = '9af19c0a4ad14043ae0d87c1242f8572';
+const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read';
+const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
+const FN = 'https://ykhrfyodjlccxytkjfvm.supabase.co/functions/v1/songbreak';
+const store = { get: k => { try { return JSON.parse(localStorage.getItem('songbreak_' + k)); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem('songbreak_' + k, JSON.stringify(v)); } catch {} },
+  del: k => { try { localStorage.removeItem('songbreak_' + k); } catch {} } };
+const $ = s => document.querySelector(s);
+const MINS = [5, 10, 15, 20, 30, 45, 60];
+let key = store.get('key'), state = null;
+
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 3200); }
+async function fn(action, body = {}) {
+  const r = await fetch(FN, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, key, ...body }) });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && action !== 'connect') { store.del('key'); key = null; show(); }
+  if (!r.ok) throw new Error(j.error || 'Something went wrong');
+  return j;
+}
+
+/* Spotify sign-in (PKCE). The page hands the sign-in to the server and keeps nothing but its own key. */
+function rand(n) { const c = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'; const a = crypto.getRandomValues(new Uint8Array(n)); return Array.from(a, b => c[b % c.length]).join(''); }
+async function challenge(v) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)); return btoa(String.fromCharCode(...new Uint8Array(d))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+async function login() {
+  const verifier = rand(64), st = rand(16); store.set('verifier', verifier); store.set('state', st);
+  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({ response_type: 'code', client_id: CLIENT_ID, scope: SCOPES,
+    redirect_uri: REDIRECT, code_challenge_method: 'S256', code_challenge: await challenge(verifier), state: st, show_dialog: 'true' });
+}
+async function callback() {
+  const p = new URLSearchParams(location.search);
+  if (!p.has('code') && !p.has('error')) return;
+  history.replaceState({}, '', REDIRECT);
+  if (p.get('error')) return toast('Spotify sign-in cancelled');
+  if (p.get('state') !== store.get('state')) return toast('Sign-in check failed, try again');
+  try {
+    const r = await fetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ client_id: CLIENT_ID, grant_type: 'authorization_code', code: p.get('code'), redirect_uri: REDIRECT, code_verifier: store.get('verifier') }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error_description || 'Sign-in failed');
+    const c = await fn('connect', { access: j.access_token, refresh: j.refresh_token, exp: Date.now() + j.expires_in * 1000 });
+    key = c.key; store.set('key', key);
+  } catch (e) { toast(e.message); }
+  store.del('verifier'); store.del('state');
+}
+
+function render() {
+  if (!state) return;
+  $('#toggle').classList.toggle('on', !!state.enabled);
+  $('#onLabel').textContent = state.enabled ? 'On' : 'Off';
+  $('#who').textContent = 'Spotify: ' + (state.name || '');
+  const custom = !MINS.includes(state.interval_min);
+  document.querySelectorAll('.chip').forEach(c => c.classList.toggle('sel', +c.dataset.m === state.interval_min));
+  if (document.activeElement !== $('#customMin')) $('#customMin').value = custom ? state.interval_min : '';
+  if (state.source_uri && $('#source').querySelector(`option[value="${state.source_uri}"]`)) $('#source').value = state.source_uri;
+  $('#songCount').textContent = state.songs ? state.songs + ' songs in the mix' : 'Pick where the songs come from';
+  let s = state.status || '';
+  if (!state.enabled) s = 'Off. Turn it on, then play a podcast.';
+  else if (s.startsWith('Song break: ')) s = '🎵 <b>' + s.slice(12).replace(/</g, '&lt;') + '</b>';
+  else s = s.replace(/</g, '&lt;');
+  $('#status').innerHTML = s;
+  const total = state.interval_min * 60000, done = Math.min(total, state.listened_ms || 0);
+  const pct = state.enabled && state.mode === 'podcast' ? done / total * 100 : (state.mode === 'song' ? 100 : 0);
+  $('#bar').style.width = pct + '%';
+  const left = Math.max(0, Math.ceil((total - done) / 60000));
+  $('#barText').textContent = state.enabled ? (state.mode === 'song' ? 'Song playing, podcast is next' : `Next song in about ${left} min of listening`) : '';
+}
+async function save(body) {
+  try { state = await fn('save', body); render(); } catch (e) { toast(e.message); refresh(); }
+}
+async function refresh() { if (!key) return; try { state = await fn('state'); render(); } catch {} }
+async function loadLists() {
+  try {
+    const { lists } = await fn('playlists');
+    const own = lists.filter(l => l.own), other = lists.filter(l => !l.own);
+    const sel = $('#source'); sel.innerHTML = '';
+    const add = (parent, v, t) => { const o = document.createElement('option'); o.value = v; o.textContent = t; parent.appendChild(o); };
+    add(sel, '', 'Choose…'); add(sel, 'liked', '❤️ Liked Songs');
+    if (own.length) { const g = document.createElement('optgroup'); g.label = 'Your playlists'; own.forEach(l => add(g, l.uri, l.name)); sel.appendChild(g); }
+    if (other.length) { const g = document.createElement('optgroup'); g.label = 'Followed (may not work)'; other.forEach(l => add(g, l.uri, l.name)); sel.appendChild(g); }
+    render();
+  } catch (e) { toast(e.message); }
+}
+function show() {
+  $('#signin').classList.toggle('hidden', !!key);
+  $('#app').classList.toggle('hidden', !key);
+}
+
+$('#chips').innerHTML = MINS.map(m => `<button class="chip" data-m="${m}">${m} min</button>`).join('');
+$('#chips').addEventListener('click', e => { const m = +e.target.dataset.m; if (m) save({ interval_min: m }); });
+$('#customMin').addEventListener('change', e => { const m = Math.round(+e.target.value); if (m >= 1 && m <= 240) save({ interval_min: m }); else toast('Pick 1 to 240 minutes'); });
+$('#source').addEventListener('change', e => { const o = e.target.selectedOptions[0]; if (!o.value) return; toast('Loading songs…'); save({ source_uri: o.value, source_name: o.textContent.replace('❤️ ', '') }); });
+$('#toggle').addEventListener('click', () => save({ enabled: !state?.enabled }));
+$('#testBtn').addEventListener('click', async () => {
+  if (!state?.enabled) return toast('Turn it on first');
+  try { state = await fn('now'); render(); toast('Song coming up (needs a podcast playing)'); } catch (e) { toast(e.message); }
+});
+$('#outBtn').addEventListener('click', async () => { if (!confirm('Sign out of Song Break?')) return; try { await fn('signout'); } catch {} store.del('key'); key = null; state = null; show(); });
+$('#loginBtn').addEventListener('click', login);
+
+(async () => {
+  await callback();
+  show();
+  if (key) { await refresh(); loadLists(); }
+  setInterval(() => { if (!document.hidden) refresh(); }, 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+})();
+</script>
+</body>
+</html>
