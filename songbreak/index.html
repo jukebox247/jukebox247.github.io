@@ -117,7 +117,7 @@ const CLIENT_ID = '9af19c0a4ad14043ae0d87c1242f8572';
 const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-read-playback-position';
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const FN = 'https://ykhrfyodjlccxytkjfvm.supabase.co/functions/v1/songbreak';
-const APP_VERSION = '7';
+const APP_VERSION = '8';
 const store = { get: k => { try { return JSON.parse(localStorage.getItem('songbreak_' + k)); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem('songbreak_' + k, JSON.stringify(v)); } catch {} },
   del: k => { try { localStorage.removeItem('songbreak_' + k); } catch {} } };
@@ -234,7 +234,15 @@ function showList(list, empty) {
     : `<div class="small">${empty}</div>`;
   $('#podList').onclick = e => { const b = e.target.closest('.item'); if (b) openShow(list[+b.dataset.i]); };
 }
-async function loadShows() { try { shows = (await fn('shows')).shows; showList(shows, 'No saved podcasts yet. Search for one above.'); } catch (e) { $('#podList').innerHTML = `<div class="small">${esc(e.message)}</div>`; } }
+
+// Spotify needs one extra permission for podcasts; anyone who signed in before it was added gets a one-tap fix
+function podError(msg) {
+  if (/403/.test(msg)) {
+    $('#podList').innerHTML = '<div class="small" style="margin-bottom:10px">Spotify needs you to allow podcasts once.</div><button class="big" id="podAllow">Allow podcasts</button>';
+    $('#podAllow').onclick = () => login(false);
+  } else $('#podList').innerHTML = `<div class="small">${esc(msg)}</div>`;
+}
+async function loadShows() { try { shows = (await fn('shows')).shows; showList(shows, 'No saved podcasts yet. Search for one above.'); } catch (e) { podError(e.message); } }
 async function openShow(sh) {
   inShow = sh; $('#podBack').classList.remove('hidden');
   $('#podList').innerHTML = '<div class="small">Loading episodes…</div>';
@@ -253,7 +261,7 @@ $('#podBack').addEventListener('click', () => { const q = $('#podSearch').value.
 async function doSearch() {
   const q = $('#podSearch').value.trim(); if (!q) return showList(shows, 'No saved podcasts yet. Search for one above.');
   $('#podList').innerHTML = '<div class="small">Searching…</div>';
-  try { showList((await fn('search', { q })).shows, 'Nothing found'); } catch (e) { $('#podList').innerHTML = `<div class="small">${esc(e.message)}</div>`; }
+  try { showList((await fn('search', { q })).shows, 'Nothing found'); } catch (e) { podError(e.message); }
 }
 let sT; $('#podSearch').addEventListener('input', () => { clearTimeout(sT); sT = setTimeout(doSearch, 600); });
 $('#podSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(sT); doSearch(); e.target.blur(); } });
