@@ -41,6 +41,13 @@
   .err { color:var(--red); }
   #toast { position:fixed; left:50%; bottom:28px; transform:translateX(-50%); background:#2b2b36; padding:12px 18px; border-radius:12px; opacity:0; transition:.3s; pointer-events:none; max-width:90vw; text-align:center; }
   #toast.show { opacity:1; }
+  .search { width:100%; padding:13px 14px; border-radius:14px; border:1px solid var(--line); background:#0f0f14; color:var(--text); font:inherit; margin-bottom:12px; }
+  .list { display:flex; flex-direction:column; gap:8px; max-height:420px; overflow-y:auto; }
+  .item { display:flex; gap:12px; align-items:center; text-align:left; background:#22222c; color:var(--text); border-radius:12px; padding:8px; width:100%; }
+  .item img { width:52px; height:52px; border-radius:8px; object-fit:cover; flex:none; background:#333; }
+  .item b { display:block; font-size:15px; line-height:1.25; }
+  .item span { display:block; font-size:12px; color:var(--dim); margin-top:2px; }
+  .back { background:none; color:var(--green); font-weight:700; padding:0 0 10px; }
   .hidden { display:none !important; }
   ol { padding-left:20px; color:var(--dim); margin:0; } ol li { margin:6px 0; }
 </style>
@@ -78,6 +85,13 @@
     </div>
 
     <div class="card">
+      <div class="label">Play a podcast</div>
+      <input class="search" id="podSearch" type="search" placeholder="Search podcasts (e.g. Joe Rogan)" enterkeyhint="search">
+      <button class="back hidden" id="podBack">‹ Back</button>
+      <div class="list" id="podList"><div class="small">Loading your podcasts…</div></div>
+    </div>
+
+    <div class="card">
       <div class="label">A song every</div>
       <div class="chips" id="chips"></div>
       <div class="custom">Other: <input id="customMin" type="number" min="1" max="240" inputmode="numeric"> minutes</div>
@@ -90,14 +104,14 @@
     </div>
 
     <button class="ghost" id="testBtn">Play a song break now</button>
-    <p class="small">You pick your podcast in the Spotify app, not here. The timer only counts while a podcast is playing.</p>
+    <p class="small">Pick a podcast above, or play one in the Spotify app. The timer only counts while a podcast is playing.</p>
     <button class="ghost" id="outBtn" style="margin-top:18px">Sign out</button>
   </section>
 </main>
 <div id="toast"></div>
 <script>
 const CLIENT_ID = '9af19c0a4ad14043ae0d87c1242f8572';
-const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read';
+const SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-read-playback-position';
 const REDIRECT = location.origin + location.pathname.replace(/index\.html$/, '');
 const FN = 'https://ykhrfyodjlccxytkjfvm.supabase.co/functions/v1/songbreak';
 const store = { get: k => { try { return JSON.parse(localStorage.getItem('songbreak_' + k)); } catch { return null; } },
@@ -146,7 +160,7 @@ async function claim() {
   const st = store.get('pending'); if (!st || key) return;
   try {
     const j = await fn('claim', { state: st });
-    if (j.key) { key = j.key; store.set('key', key); store.del('pending'); show(); await refresh(); loadLists(); }
+    if (j.key) { key = j.key; store.set('key', key); store.del('pending'); show(); await refresh(); loadLists(); loadShows(); }
     else if (j.error) { store.del('pending'); toast(j.error); }
     else if (j.gone) store.del('pending');
   } catch {}
@@ -165,7 +179,7 @@ function render() {
   let s = state.status || '';
   if (!state.enabled) s = 'Off. Turn it on, then play a podcast.';
   else if (s.startsWith('Song break: ')) s = '🎵 <b>' + s.slice(12).replace(/</g, '&lt;') + '</b>';
-  else if (/isn't playing|Waiting for a podcast|Starting/.test(s)) s = 'On ✅ Now open the <b>Spotify app</b> and play any podcast episode. Song Break does the rest.';
+  else if (/isn't playing|Waiting for a podcast|Starting/.test(s)) s = 'On ✅ Pick a podcast below and tap an episode.';
   else s = s.replace(/</g, '&lt;');
   $('#status').innerHTML = s;
   const total = state.interval_min * 60000, done = Math.min(total, state.listened_ms || 0);
@@ -205,13 +219,47 @@ $('#testBtn').addEventListener('click', async () => {
   try { state = await fn('now'); render(); toast('Song coming up (needs a podcast playing)'); } catch (e) { toast(e.message); }
 });
 $('#outBtn').addEventListener('click', async () => { if (!confirm('Sign out of Song Break?')) return; try { await fn('signout'); } catch {} store.del('key'); key = null; state = null; show(); });
+
+/* podcasts: saved shows, search, episodes, play */
+let shows = [], inShow = null;
+const esc = t => String(t || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function showList(list, empty) {
+  inShow = null; $('#podBack').classList.add('hidden');
+  $('#podList').innerHTML = list.length ? list.map((x, i) => `<button class="item" data-i="${i}"><img src="${esc(x.img)}" alt=""><div><b>${esc(x.name)}</b><span>${esc(x.by)}</span></div></button>`).join('')
+    : `<div class="small">${empty}</div>`;
+  $('#podList').onclick = e => { const b = e.target.closest('.item'); if (b) openShow(list[+b.dataset.i]); };
+}
+async function loadShows() { try { shows = (await fn('shows')).shows; showList(shows, 'No saved podcasts yet. Search for one above.'); } catch (e) { $('#podList').innerHTML = `<div class="small">${esc(e.message)}</div>`; } }
+async function openShow(sh) {
+  inShow = sh; $('#podBack').classList.remove('hidden');
+  $('#podList').innerHTML = '<div class="small">Loading episodes…</div>';
+  try {
+    const { episodes } = await fn('episodes', { show: sh.uri });
+    $('#podList').innerHTML = `<div class="small" style="margin:0 0 4px">${esc(sh.name)}</div>` + episodes.map((e, i) =>
+      `<button class="item" data-i="${i}"><img src="${esc(sh.img)}" alt=""><div><b>${esc(e.name)}</b><span>${esc(e.date)} · ${e.mins} min${e.pos ? ' · resume ' + Math.round(e.pos / 60000) + ' min in' : ''}${e.done ? ' · played' : ''}</span></div></button>`).join('');
+    $('#podList').onclick = async ev => {
+      const b = ev.target.closest('.item'); if (!b) return; const e = episodes[+b.dataset.i];
+      toast('Playing on Spotify…');
+      try { state = await fn('play', { uri: e.uri, pos: e.pos }); render(); toast('Playing ▶ ' + e.name); } catch (er) { toast(er.message); }
+    };
+  } catch (e) { $('#podList').innerHTML = `<div class="small">${esc(e.message)}</div>`; }
+}
+$('#podBack').addEventListener('click', () => { const q = $('#podSearch').value.trim(); q ? doSearch() : showList(shows, 'No saved podcasts yet. Search for one above.'); });
+async function doSearch() {
+  const q = $('#podSearch').value.trim(); if (!q) return showList(shows, 'No saved podcasts yet. Search for one above.');
+  $('#podList').innerHTML = '<div class="small">Searching…</div>';
+  try { showList((await fn('search', { q })).shows, 'Nothing found'); } catch (e) { $('#podList').innerHTML = `<div class="small">${esc(e.message)}</div>`; }
+}
+let sT; $('#podSearch').addEventListener('input', () => { clearTimeout(sT); sT = setTimeout(doSearch, 600); });
+$('#podSearch').addEventListener('keydown', e => { if (e.key === 'Enter') { clearTimeout(sT); doSearch(); e.target.blur(); } });
+
 $('#loginBtn').addEventListener('click', () => login(false));
 $('#switchBtn').addEventListener('click', () => login(true));
 
 (async () => {
   await callback();
   show();
-  if (key) { await refresh(); loadLists(); } else claim();
+  if (key) { await refresh(); loadLists(); loadShows(); } else claim();
   setInterval(() => { if (document.hidden) return; key ? refresh() : claim(); }, 3000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) (key ? refresh() : claim()); });
   window.addEventListener('pageshow', () => { if (!key) claim(); });
